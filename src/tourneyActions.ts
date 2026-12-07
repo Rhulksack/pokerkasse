@@ -1,5 +1,5 @@
 // Turnier-Aktionen als reine Mutationen auf einem Game – gemeinsam für Laptop (Host) und Handy (Fernsteuerung).
-import { AppData, Game, GameEvent, uid } from './logic';
+import { AppData, Game, GameEvent, activeEvents, uid } from './logic';
 import {
   balanceTables, breakTable, clockAt, clockOps, drawSeats, entryPrice, levelNo, maxPer, seatLate, tourneyState, Move,
 } from './tourney';
@@ -60,6 +60,27 @@ export const tAct = {
     ids.push(ev(g, { type: 'buyin', playerId, amount: entryPrice(t), paid, rebuy: true, at: n } as any).id);
     return ids;
   },
+  /** Schon ausgeschiedener Spieler kauft sich doch wieder ein: Ausscheiden stornieren, Bounty bleibt beim eingetragenen Knocker. */
+  rebuyOut(g: Game, playerId: string, paid: boolean) {
+    const p = tourneyState(g).players.find((x) => x.id === playerId);
+    if (!p?.out || !p.bustId) return [];
+    const n = Date.now();
+    const ids = [ev(g, { type: 'void', targetId: p.bustId, at: n } as any).id];
+    if (g.endCheck?.bustId === p.bustId) {
+      if (g.endCheck.resume) { g.clock = clockOps.resume(g.tourney!, g.clock, n); log(g, 'fortgesetzt', n); }
+      delete g.endCheck;
+    }
+    ids.push(...tAct.rebuy(g, playerId, paid, p.byId));
+    // Sitz noch frei und Tisch noch in Betrieb? Sonst neuen freien Platz losen.
+    if (g.seating) {
+      const others = aliveIds(g).filter((x) => x !== playerId);
+      const s = g.seating.seats[playerId];
+      const taken = !s || others.some((x) => g.seating!.seats[x]?.table === s.table && g.seating!.seats[x]?.seat === s.seat);
+      const tableGone = !!s && others.length > 0 && !others.some((x) => g.seating!.seats[x]?.table === s.table);
+      if (taken || tableGone) g.seating = seatLate(g.seating, playerId, others, maxPer(g.tourney!));
+    }
+    return ids;
+  },
   /** Late Registration / Spieler hinzufügen (inkl. Stammliste, falls neu). */
   addPlayer(d: AppData, g: Game, id: string, name: string, paid: boolean) {
     if (!d.players.some((p) => p.id === id)) d.players.push({ id, name });
@@ -95,7 +116,7 @@ export const tAct = {
   endUndo(g: Game) {
     const n = Date.now();
     const ec = g.endCheck;
-    const voided = new Set(g.events.filter((x) => x.type === 'void').map((x: any) => x.targetId));
+    const voided = activeEvents(g).voided;
     const last = ec?.bustId ?? [...g.events].reverse().find((x) => x.type === 'bust' && (x as any).final && !voided.has(x.id))?.id;
     if (last) ev(g, { type: 'void', targetId: last, at: n } as any);
     if (ec?.resume) { g.clock = clockOps.resume(g.tourney!, g.clock, n); log(g, 'fortgesetzt', n); }

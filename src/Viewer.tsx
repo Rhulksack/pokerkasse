@@ -23,7 +23,12 @@ export function ViewGame({ game, update, onBack }: { game: Game; data: AppData; 
 function CashLive({ game, onBack }: { game: Game; onBack: () => void }) {
   const now = useNow(true);
   const s = deriveState(game);
-  const rows = [...s.players].sort((a, b) => b.totalIn - a.totalIn);
+  const sg = game.seating;
+  const seatOf = (id: string, out: boolean) => (!out && sg?.seats[id]) || null;
+  const multi = !!sg && new Set(Object.values(sg.seats).map((x) => x.table)).size > 1;
+  // Wurde gelost: Spieler am Tisch nach Platz sortiert, sonst nach Buy-ins
+  const key = (p: (typeof s.players)[number]) => { const x = seatOf(p.id, !!p.cashout); return x ? x.table * 100 + x.seat : 9999; };
+  const rows = [...s.players].sort((a, b) => (sg ? key(a) - key(b) : 0) || b.totalIn - a.totalIn);
   return (
     <div className="page">
       <div className="wrap" style={{ maxWidth: 760 }}>
@@ -44,7 +49,7 @@ function CashLive({ game, onBack }: { game: Game; onBack: () => void }) {
             <div className="h member" key={p.id}>
               <Avatar name={p.name} />
               <div style={{ flex: 1, minWidth: 0 }}>
-                <b>{p.name}</b>
+                <b>{p.name}{(() => { const x = seatOf(p.id, !!p.cashout); return x && <span className="seat-tag">{multi ? `T${x.table} · ` : ''}Platz {x.seat}{sg!.buttons[x.table] === x.seat && <i className="dealer sm">D</i>}</span>; })()}</b>
                 <div className="muted" style={{ fontSize: 12.5 }}>
                   {p.buyins.length} Buy-in{p.buyins.length === 1 ? '' : 's'}{p.cashout ? ' · ausgecasht ' + fmt(p.cashout.payoutCash) : ''}
                 </div>

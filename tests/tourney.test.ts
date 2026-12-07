@@ -162,3 +162,44 @@ describe('v1.6 Ausgleichen, Nachbarn, Treppchen', () => {
     expect(podium(st).map((x) => x.place + x.name)).toEqual(['1A', '2B']);
   });
 });
+
+describe('Rebuy nach Ausscheiden (v2.1)', () => {
+  it('Spieler kommt zurück, Bounty bleibt beim Knocker, Rückgängig stellt das Ausscheiden wieder her', async () => {
+    const { tAct } = await import('../src/tourneyActions');
+    const { activeEvents } = await import('../src/logic');
+    const t = cfg({ bounty: 10, buyIn: 20 });
+    const g = game(t, ['A', 'B', 'C', 'D']);
+    g.seating = drawSeats(['A', 'B', 'C', 'D'], 9);
+    tAct.bust(g, 'A', 'B');
+    let st = tourneyState(g);
+    expect(st.players.find((p) => p.id === 'A')!.out).toBe(true);
+    expect(st.players.find((p) => p.id === 'B')!.bounties).toBe(1);
+    const ids = tAct.rebuyOut(g, 'A', false);
+    st = tourneyState(g);
+    const a = st.players.find((p) => p.id === 'A')!;
+    expect(a.out).toBe(false);
+    expect(a.rebuys).toBe(1);
+    expect(a.open).toBe(30);
+    expect(st.players.find((p) => p.id === 'B')!.bounties).toBe(1);
+    expect(st.alive).toBe(4);
+    expect(st.entries).toBe(5);
+    // Rückgängig (Toast): alle Ereignisse stornieren, auch das Storno des Ausscheidens
+    tAct.void(g, ids);
+    st = tourneyState(g);
+    expect(st.players.find((p) => p.id === 'A')!.out).toBe(true);
+    expect(st.players.find((p) => p.id === 'A')!.rebuys).toBe(0);
+    expect(st.players.find((p) => p.id === 'B')!.bounties).toBe(1);
+    expect(activeEvents(g).voided.size).toBe(3);
+  });
+  it('belegter Sitz wird neu vergeben', async () => {
+    const { tAct } = await import('../src/tourneyActions');
+    const t = cfg();
+    const g = game(t, ['A', 'B']);
+    g.seating = { seats: { A: { table: 1, seat: 1 }, B: { table: 1, seat: 2 } }, buttons: { 1: 1 } };
+    tAct.bust(g, 'A', null);
+    g.seating.seats.B = { table: 1, seat: 1 };
+    delete g.endCheck;
+    tAct.rebuyOut(g, 'A', true);
+    expect(g.seating!.seats.A.seat).not.toBe(1);
+  });
+});

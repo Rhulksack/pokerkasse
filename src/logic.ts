@@ -131,9 +131,18 @@ export interface GameState {
 }
 
 export function activeEvents(game: Game) {
-  const voided = new Set(
-    game.events.filter((ev) => ev.type === 'void').map((ev) => (ev as any).targetId as string),
-  );
+  // Ein Storno kann selbst storniert werden (z. B. „Rebuy nach Ausscheiden“ rückgängig): dann gilt das Ziel wieder.
+  const voiders = new Map<string, string[]>();
+  for (const ev of game.events) if (ev.type === 'void') voiders.set(ev.targetId, [...(voiders.get(ev.targetId) ?? []), ev.id]);
+  const memo = new Map<string, boolean>();
+  const isVoided = (id: string): boolean => {
+    if (memo.has(id)) return memo.get(id)!;
+    memo.set(id, false);
+    const r = (voiders.get(id) ?? []).some((v) => !isVoided(v));
+    memo.set(id, r);
+    return r;
+  };
+  const voided = new Set(game.events.filter((ev) => isVoided(ev.id)).map((ev) => ev.id));
   return { voided, events: game.events.filter((ev) => ev.type !== 'void' && !voided.has(ev.id)) };
 }
 

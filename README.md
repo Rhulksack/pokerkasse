@@ -3,8 +3,8 @@
 Desktop-App (Windows) und iPhone-Web-App zur Verwaltung von Poker-Homegames – Cash-Game und Turnier. Cash-Game: Spieler, Buy-ins (bar / angeschrieben), Rake & Dealer-Tips, vorzeitige Cash-outs, Chip-Abgleich und Endabrechnung mit fairer 5-€-Rundung.
 
 ## Installation
-- `Pokerkasse-Setup-2.0.1.exe`: normaler Installer (Startmenü, Desktop-Verknüpfung).
-- `Pokerkasse-Portable-2.0.1.exe`: ohne Installation direkt startbar.
+- `Pokerkasse-Setup-2.1.0.exe`: normaler Installer (Startmenü, Desktop-Verknüpfung).
+- `Pokerkasse-Portable-2.1.0.exe`: ohne Installation direkt startbar.
 
 Da die App nicht signiert ist, zeigt Windows SmartScreen beim ersten Start evtl. „Der Computer wurde durch Windows geschützt“ → „Weitere Informationen“ → „Trotzdem ausführen“.
 
@@ -25,6 +25,7 @@ Alle Daten liegen in Firebase (Projekt `pokerkasse-a77a9`, Firestore in Frankfur
 - Rake / Dealer-Tips: werden erst beim Spielende gezählt und im Abschluss-Bildschirm eingetragen. Sie zählen zum Chip-Abgleich und werden am Ende aus der Kasse entnommen.
 - „Spieler auscashen“: Chipwert − angeschriebener Betrag = Barauszahlung (auf 5 € gerundet). Bei Minus bleibt eine Schuld.
 - Protokoll: alle Ereignisse mit Uhrzeit, Fehlbuchungen stornierbar.
+- „Plätze“: Sitzplätze und Dealerbutton werden nur auf ausdrücklichen Wunsch gelost (Plätze pro Tisch 6–10, bei Bedarf mehrere Tische). Ohne Losung setzen sich die Spieler selbst. Nach dem Losen bekommen neue Spieler automatisch einen freien Platz, „Neu losen“ fragt vorher nach. Mitglieder sehen die Plätze in der Live-Ansicht.
 
 ## Abrechnung
 - Spielergebnis = Cash-out − insgesamt eingekauft.
@@ -43,6 +44,7 @@ Alle Daten liegen in Firebase (Projekt `pokerkasse-a77a9`, Firestore in Frankfur
 - Sitzplätze werden ausgelost, der Dealer-Button liegt zum Start an allen Tischen auf demselben ausgelosten Sitz. Späte Spieler kommen an den Tisch mit den wenigsten Spielern (bei vollen Tischen an einen neuen).
 - Hinweise beim Host: Tische ausgleichen, Tisch auflösen (Spieler werden zufällig auf freie Plätze verteilt, der Rest bleibt sitzen) und Finaltisch, sobald alle an einen Tisch passen. Beim Finaltisch werden Plätze und Button neu gelost, am TV erscheint ein Pop-up mit der Sitzordnung (30 s oder bis zum Antippen).
 - TV: Banner beim Ausscheiden (Platz, Rauswerfer bei Bounty, Preisgeld), Bubble-Anzeige, „Im Geld – um Platz X“ und Heads-up.
+- Rebuy nach „Raus“: Solange Rebuy offen ist, hat ein ausgeschiedener Spieler einen Rebuy-Knopf. Das Ausscheiden wird gestrichen, das Bounty bleibt beim eingetragenen Spieler.
 - Rebuys: Banner am TV („Fene kauft sich wieder ein (2.)“), Anzahl als „R2“ in der Sitzordnung.
 - Tische ausgleichen: Ab welchem Spielerunterschied, stellt man beim Anlegen ein. Nach Bestätigung durch den Host werden zufällige Spieler vom größten an den kleinsten Tisch gesetzt; am TV steht groß, wer an welchen Tisch und Sitz muss und zwischen wem er sitzt – bis der Host die Anzeige schließt. Beim Auflösen eines Tisches erscheint dieselbe Anzeige.
 - Finaltisch: Beim Losen pausiert die Uhr; der Finaltisch-Screen bleibt, bis der Host die Uhr weiterlaufen lässt.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppData, Game, GameEvent, deriveState, fmt, fmtDuration, uid } from './logic';
+import { AppData, Game, GameEvent, activeEvents, deriveState, fmt, fmtDuration, uid } from './logic';
 import type { Update } from './App';
 import type { TvState } from './storage';
 import { Avatar, Icon, Modal, Money, fmtDate, fmtTime, useTick, useWakeLock } from './ui';
@@ -48,7 +48,7 @@ export function TvScreen({ game, onHost, onToggle, onJump, onCloseMoves, onEndUn
   const showMoves = !!mv && !mv.dismissed && started && !showPodium && !showFinal;
   // Letzte Meldung: Ausscheiden (6 s) oder Rebuy (4 s)
   const news = useMemo(() => {
-    const voided = new Set(game.events.filter((e) => e.type === 'void').map((e: any) => e.targetId));
+    const voided = activeEvents(game).voided;
     for (let i = game.events.length - 1; i >= 0; i--) {
       const e = game.events[i];
       if (voided.has(e.id)) continue;
@@ -251,7 +251,7 @@ export default function TourneyView({ game, data, update, onBack }: { game: Game
   const ds = useMemo(() => deriveState(game), [game]);
   const [tvExt, setTvExt] = useState<TvState | null>(null);
   const [tvMode, setTvMode] = useState(true);
-  const [modal, setModal] = useState<null | { k: 'rebuy' | 'bust' | 'player'; p: TPlayer } | { k: 'add' | 'log' | 'end' | 'final' | 'endcheck' | 'balance' | 'remote' }>(null);
+  const [modal, setModal] = useState<null | { k: 'rebuy' | 'rebuyOut' | 'bust' | 'player'; p: TPlayer } | { k: 'add' | 'log' | 'end' | 'final' | 'endcheck' | 'balance' | 'remote' }>(null);
   const [podiumView, setPodiumView] = useState(false);
   const [toast, setToast] = useState<{ text: string; evIds: string[] } | null>(null);
   const started = game.status !== 'created';
@@ -452,7 +452,10 @@ export default function TourneyView({ game, data, update, onBack }: { game: Game
                       <b>{p.name}</b>
                       <span className="note">{p.byId ? `raus durch ${st.players.find((x) => x.id === p.byId)?.name}` : 'ausgeschieden'}{p.open > 0 && <> · <span className="openc">{fmt(p.open)} offen</span></>}</span>
                     </div>
-                    <div className="trow-act"><button className="btn sm ghost" onClick={() => setModal({ k: 'player', p })}>{Icon.dots}</button></div>
+                    <div className="trow-act">
+                      {game.status === 'running' && rebuyOpen && !maxed(p) && <button className="btn sm" onClick={() => setModal({ k: 'rebuyOut', p })}>{Icon.plus} Rebuy</button>}
+                      <button className="btn sm ghost" onClick={() => setModal({ k: 'player', p })}>{Icon.dots}</button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -494,6 +497,13 @@ export default function TourneyView({ game, data, update, onBack }: { game: Game
           let ids: string[] = [];
           mut((g) => { ids = tAct.rebuy(g, modal.p.id, paid, byId); });
           setToast({ text: `${modal.p.name}: Rebuy ${fmt(entryPrice(t))} ${paid ? 'bar' : 'angeschrieben'}`, evIds: ids });
+          setModal(null);
+        }} />}
+      {modal?.k === 'rebuyOut' && <EntryModal title={`Rebuy: ${modal.p.name}`} t={t} victim={modal.p} others={st.players} fixedBy={modal.p.byId} onClose={() => setModal(null)}
+        onConfirm={(paid) => {
+          let ids: string[] = [];
+          mut((g) => { ids = tAct.rebuyOut(g, modal.p.id, paid); });
+          setToast({ text: `${modal.p.name}: Rebuy ${fmt(entryPrice(t))} ${paid ? 'bar' : 'angeschrieben'}, wieder im Turnier`, evIds: ids });
           setModal(null);
         }} />}
       {modal?.k === 'bust' && <BustModal p={modal.p} t={t} place={st.alive} rebuyOpen={rebuyOpen && !maxed(modal.p)} others={alive.filter((x) => x.id !== modal.p.id)} onClose={() => setModal(null)}
@@ -592,10 +602,11 @@ export function KnockerPick({ others, by, setBy }: { others: TPlayer[]; by: stri
   );
 }
 
-export function EntryModal({ title, t, victim, others, onClose, onConfirm }: { title: string; t: TourneyConfig; victim: TPlayer; others: TPlayer[]; onClose: () => void; onConfirm: (paid: boolean, byId: string | null) => void }) {
+export function EntryModal({ title, t, victim, others, fixedBy, onClose, onConfirm }: { title: string; t: TourneyConfig; victim: TPlayer; others: TPlayer[]; fixedBy?: string | null; onClose: () => void; onConfirm: (paid: boolean, byId: string | null) => void }) {
   const [paid, setPaid] = useState(true);
   const [by, setBy] = useState<string | null>(null);
-  const need = !!t.bounty && others.length > 0;
+  const fixed = fixedBy !== undefined; // Rebuy nach „Raus“: Knocker steht schon fest
+  const need = !fixed && !!t.bounty && others.length > 0;
   return (
     <Modal title={title} onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Abbrechen</button>
@@ -606,6 +617,7 @@ export function EntryModal({ title, t, victim, others, onClose, onConfirm }: { t
         <div className="l"><span>{victim.name} bekommt</span><b>{fmtChips(t.rebuyChips)} Chips</b></div>
         {t.rebuy.maxPerPlayer != null && <div className="l"><span>Rebuys bisher</span><span>{victim.rebuys} von {t.rebuy.maxPerPlayer}</span></div>}
       </div>
+      {fixed && <p className="muted" style={{ margin: 0 }}>{victim.name} kommt zurück ins Turnier, das Ausscheiden wird gestrichen.{t.bounty ? (fixedBy ? ` Das Bounty bleibt bei ${others.find((o) => o.id === fixedBy)?.name ?? 'dem eingetragenen Spieler'}.` : ' Beim Ausscheiden war niemand eingetragen, also bekommt niemand das Bounty.') : ''}</p>}
       <PaidToggle paid={paid} setPaid={setPaid} />
       {need && <KnockerPick others={others} by={by} setBy={setBy} />}
     </Modal>

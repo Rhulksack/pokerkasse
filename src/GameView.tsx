@@ -6,6 +6,7 @@ import {
 import type { Update } from './App';
 import { Avatar, EuroInput, Icon, Modal, Money, fmtDate, fmtTime, parseEuro, useNow } from './ui';
 import SettlementView from './SettlementView';
+import { drawSeats, seatLate, tablesNeeded } from './tourney';
 
 type DistEvent = GameEvent extends infer T ? (T extends GameEvent ? Omit<T, 'id' | 'at'> : never) : never;
 
@@ -13,7 +14,7 @@ export default function GameView({ game, data, update, onBack }: { game: Game; d
   const s = useMemo(() => deriveState(game), [game]);
   const now = useNow(game.status === 'running');
   const [sel, setSel] = useState<string | null>(null);
-  const [modal, setModal] = useState<null | 'add' | 'log' | 'cashout' | 'end'>(null);
+  const [modal, setModal] = useState<null | 'add' | 'log' | 'cashout' | 'end' | 'seats'>(null);
   const [toast, setToast] = useState<{ text: string; evId: string } | null>(null);
   const [counting, setCounting] = useState(game.status !== 'finished' && !!game.final);
 
@@ -38,7 +39,9 @@ export default function GameView({ game, data, update, onBack }: { game: Game; d
 
   const duration = game.startedAt ? now - game.startedAt : 0;
   const player = s.players.find((p) => p.id === sel) ?? null;
-  const active = s.players.filter((p) => !p.cashout);
+  const sg = game.seating;
+  const seatKey = (id: string) => sg?.seats[id] ? sg.seats[id].table * 100 + sg.seats[id].seat : 9999;
+  const active = s.players.filter((p) => !p.cashout).sort((a, b) => seatKey(a.id) - seatKey(b.id));
   const out = s.players.filter((p) => p.cashout);
 
   const start = () => {
@@ -72,6 +75,7 @@ export default function GameView({ game, data, update, onBack }: { game: Game; d
         <div className="spacer" />
         <div className="actions">
           <button className="btn" onClick={() => setModal('add')}>{Icon.user} Spieler</button>
+          <button className="btn" onClick={() => setModal('seats')}>{Icon.shuffle} Plätze</button>
           <button className="btn" onClick={() => setModal('log')}>{Icon.list} Protokoll</button>
           {!counting
             ? <button className="btn primary" onClick={() => { setCounting(true); setSel(null); }} disabled={game.status !== 'running'}>{Icon.flag} Spiel beenden</button>
@@ -114,7 +118,7 @@ export default function GameView({ game, data, update, onBack }: { game: Game; d
             </div>
             {s.players.length === 0 && <div className="empty">Noch keine Spieler. Füge oben über „Spieler“ jemanden hinzu.</div>}
             <div className="players-grid">
-              {active.map((p) => <PlayerCard key={p.id} p={p} sel={p.id === sel} onClick={() => setSel(p.id === sel ? null : p.id)} />)}
+              {active.map((p) => <PlayerCard key={p.id} p={p} game={game} sel={p.id === sel} onClick={() => setSel(p.id === sel ? null : p.id)} />)}
             </div>
             {out.length > 0 && <>
               <div className="players-head" style={{ marginTop: 22 }}><h3>Ausgecasht · {out.length}</h3></div>
@@ -129,12 +133,13 @@ export default function GameView({ game, data, update, onBack }: { game: Game; d
             {player
               ? <PlayerPanel key={player.id} p={player} game={game} onBuyin={bookBuyin} onClose={() => setSel(null)}
                   onPay={(amt) => { addEvent({ type: 'payment', playerId: player.id, amount: amt }); setToast({ text: `${player.name}: ${fmt(amt)} nachbezahlt`, evId: '' }); }}
-                  onCashout={() => setModal('cashout')} onUndoCashout={() => voidEvent(player.cashout!.id)} />
+                  onCashout={() => setModal('cashout')} onUndoCashout={() => { const id = player.id, cid = player.cashout!.id; mut((g) => { g.events.push({ id: uid(), at: Date.now(), type: 'void', targetId: cid }); reseat(g, id); }); }} />
               : <div className="panel-empty">{Icon.user}<div><b style={{ color: 'var(--text)' }}>Kein Spieler ausgewählt</b><br />Wähle links einen Spieler, um einen Buy-in oder Rebuy zu buchen, Angeschriebenes zu begleichen oder ihn auszucashen.</div></div>}
           </aside>
         </div>
       )}
 
+      {modal === 'seats' && <SeatModal game={game} activeIds={active.map((p) => p.id)} mut={mut} onClose={() => setModal(null)} />}
       {modal === 'add' && <AddPlayerModal game={game} data={data} update={update} onClose={() => setModal(null)} />}
       {modal === 'log' && <LogModal game={game} voided={s.voided} onVoid={voidEvent} onClose={() => setModal(null)} />}
       {modal === 'cashout' && player && (
@@ -164,7 +169,9 @@ export default function GameView({ game, data, update, onBack }: { game: Game; d
   );
 }
 
-function PlayerCard({ p, sel, onClick }: { p: PlayerState; sel: boolean; onClick: () => void }) {
+function PlayerCard({ p, game, sel, onClick }: { p: PlayerState; game?: Game; sel: boolean; onClick: () => void }) {
+  const st = !p.cashout ? game?.seating?.seats[p.id] : undefined;
+  const multi = !!game?.seating && new Set(Object.values(game.seating.seats).map((x) => x.table)).size > 1;
   const cashPct = p.totalIn > 0 ? (p.paidCash / p.totalIn) * 100 : 0;
   const openPct = p.totalIn > 0 ? (p.open / p.totalIn) * 100 : 0;
   const result = p.cashout ? p.cashout.chips - p.totalIn : 0;
@@ -172,7 +179,7 @@ function PlayerCard({ p, sel, onClick }: { p: PlayerState; sel: boolean; onClick
     <button className={'card pcard' + (sel ? ' sel' : '') + (p.cashout ? ' out' : '')} onClick={onClick}>
       <div className="top">
         <Avatar name={p.name} />
-        <div className="name">{p.name}</div>
+        <div className="name">{p.name}{st && <span className="seat-tag">{multi ? `T${st.table} · ` : ''}Platz {st.seat}{game!.seating!.buttons[st.table] === st.seat && <i className="dealer sm">D</i>}</span>}</div>
         {p.cashout
           ? <span className={'badge ' + (result >= 0 ? 'cash' : 'loss')}>{fmt(result, { sign: true })}</span>
           : p.open > 0 ? <span className="badge open">offen</span> : p.totalIn > 0 ? <span className="badge cash">bezahlt</span> : <span className="badge neutral">kein Buy-in</span>}
@@ -338,6 +345,7 @@ function AddPlayerModal({ game, data, update, onClose }: { game: Game; data: App
       const g = d.games.find((x) => x.id === game.id)!;
       g.players.push({ id, name });
       g.events.push({ id: uid(), at: t, type: 'player_added', playerId: id });
+      reseat(g, id);
     });
   };
   const addNew = () => {
@@ -537,5 +545,74 @@ function CountView({ game, mut, onDone }: { game: Game; mut: (fn: (g: Game) => v
         </div>
       </aside>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- Sitzplätze im Cashgame
+// Gelost wird nur auf ausdrücklichen Wunsch. Ohne Losung setzen sich die Spieler selbst.
+const DEFAULT_SEATS = 9;
+const cashActive = (g: Game) => deriveState(g).players.filter((p) => !p.cashout).map((p) => p.id);
+
+/** Nach Hinzufügen oder Cash-out-Storno: falls gelost wurde und der Spieler keinen freien Platz hat, zufälligen freien Platz geben. */
+function reseat(g: Game, id: string) {
+  if (!g.seating) return;
+  const others = cashActive(g).filter((x) => x !== id);
+  const s = g.seating.seats[id];
+  const taken = !s || others.some((x) => g.seating!.seats[x]?.table === s.table && g.seating!.seats[x]?.seat === s.seat);
+  if (taken) g.seating = seatLate(g.seating, id, others, g.seating.max ?? DEFAULT_SEATS);
+}
+
+function SeatModal({ game, activeIds, mut, onClose }: { game: Game; activeIds: string[]; mut: (fn: (g: Game) => void) => void; onClose: () => void }) {
+  const sg = game.seating;
+  const [max, setMax] = useState(sg?.max ?? DEFAULT_SEATS);
+  const [confirm, setConfirm] = useState(false);
+  const n = activeIds.length;
+  const tables = tablesNeeded(n, max);
+  const name = (id: string) => game.players.find((p) => p.id === id)?.name ?? '?';
+  const draw = () => { mut((g) => { g.seating = { ...drawSeats(cashActive(g), max), max }; }); setConfirm(false); };
+  const sizePick = (
+    <div className="section">
+      <h3>Plätze pro Tisch</h3>
+      <div className="chips-pick">
+        {[6, 7, 8, 9, 10].map((x) => <button key={x} className={'chip' + (max === x ? ' on' : '')} onClick={() => setMax(x)}>{x}</button>)}
+      </div>
+      <div className="note">{n} Spieler am Tisch{n > 0 ? ` · ${tables} Tisch${tables > 1 ? 'e' : ''}` : ''}. Der Dealerbutton wird mitgelost.</div>
+    </div>
+  );
+  if (!sg) return (
+    <Modal title="Plätze losen" onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Abbrechen</button>
+      <button className="btn primary" disabled={n < 2} onClick={draw}>{Icon.shuffle} Jetzt losen</button>
+    </>}>
+      <p className="muted" style={{ margin: 0 }}>Noch nicht gelost, die Spieler setzen sich selbst. Wenn du lost, bekommt jeder Spieler am Tisch einen zufälligen Platz. Wer später dazukommt, bekommt automatisch einen freien Platz.</p>
+      {sizePick}
+    </Modal>
+  );
+  const tbs = [...new Set(activeIds.map((id) => sg.seats[id]?.table).filter(Boolean) as number[])].sort((a, b) => a - b);
+  const unseated = activeIds.filter((id) => !sg.seats[id]);
+  return (
+    <Modal title="Sitzplätze" onClose={onClose} footer={<>
+      {confirm
+        ? <><button className="btn" onClick={() => setConfirm(false)}>Abbrechen</button><button className="btn primary" onClick={draw}>{Icon.shuffle} Ja, alle neu losen</button></>
+        : <>
+          <button className="btn" onClick={() => { mut((g) => { delete g.seating; }); onClose(); }}>Losung entfernen</button>
+          <div className="spacer" />
+          <button className="btn" onClick={() => setConfirm(true)}>{Icon.shuffle} Neu losen</button>
+          <button className="btn primary" onClick={onClose}>Fertig</button>
+        </>}
+    </>}>
+      <div className="seat-grid">
+        {tbs.map((tb) => (
+          <div key={tb} className="seat-table">
+            {tbs.length > 1 && <b>Tisch {tb}</b>}
+            {activeIds.filter((id) => sg.seats[id]?.table === tb).sort((a, b) => sg.seats[a].seat - sg.seats[b].seat).map((id) => (
+              <div key={id} className="seat-row"><span className="num muted">{sg.seats[id].seat}</span><span style={{ flex: 1 }}>{name(id)}</span>{sg.buttons[tb] === sg.seats[id].seat && <i className="dealer sm">D</i>}</div>
+            ))}
+          </div>
+        ))}
+        {unseated.length > 0 && <div className="note">Ohne Platz: {unseated.map(name).join(', ')}</div>}
+      </div>
+      {confirm && <>{sizePick}<div className="warn">Alle Spieler bekommen neue Plätze und einen neuen Dealerbutton.</div></>}
+    </Modal>
   );
 }

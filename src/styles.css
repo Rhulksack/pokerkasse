@@ -733,3 +733,6 @@ html.remote .modal-foot .btn { flex: 1; min-height: 44px; }
 .h.member { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; }
 .viewer-tv { position: relative; min-height: 100vh; }
 .viewer-back { position: fixed; bottom: calc(env(safe-area-inset-bottom) + 14px); left: 14px; z-index: 50; opacity: .9; }
+/* Cashgame: gelöster Platz am Spielernamen */
+.seat-tag { display: inline-flex; align-items: center; margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border, rgba(255,255,255,.08)); color: var(--muted); font-size: 11.5px; font-weight: 600; white-space: nowrap; vertical-align: middle; }
+.seat-tag .dealer.sm { margin-left: 5px; }

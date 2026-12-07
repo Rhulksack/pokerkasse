@@ -24,7 +24,7 @@ export interface TourneyConfig {
 }
 
 export interface Clock { idx: number; remainingMs: number; runningSince: number | null }
-export interface Seating { seats: Record<string, { table: number; seat: number }>; buttons: Record<number, number> }
+export interface Seating { seats: Record<string, { table: number; seat: number }>; buttons: Record<number, number>; max?: number /* Cashgame: Plätze pro Tisch */ }
 
 export const defaultTourney = (): TourneyConfig => ({
   buyIn: 20,

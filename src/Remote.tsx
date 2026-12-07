@@ -77,7 +77,7 @@ function RemoteView({ game, data, update, online, err }: { game: Game; data: App
   const t = game.tourney!;
   const st = useMemo(() => tourneyState(game), [game]);
   const mut = useCallback((fn: (g: Game) => void) => update((d) => { fn(d.games.find((x) => x.id === game.id)!); }), [update, game.id]);
-  const [modal, setModal] = useState<null | { k: 'rebuy' | 'bust' | 'player'; p: TPlayer } | { k: 'add' | 'final' | 'balance' }>(null);
+  const [modal, setModal] = useState<null | { k: 'rebuy' | 'rebuyOut' | 'bust' | 'player'; p: TPlayer } | { k: 'add' | 'final' | 'balance' }>(null);
   const [toast, setToast] = useState<{ text: string; ids: string[] } | null>(null);
   const [showOut, setShowOut] = useState(false);
   useEffect(() => { if (!toast) return; const x = setTimeout(() => setToast(null), 6000); return () => clearTimeout(x); }, [toast]);
@@ -208,10 +208,11 @@ function RemoteView({ game, data, update, online, err }: { game: Game; data: App
         <button className="rm-sec rm-toggle" onClick={() => setShowOut(!showOut)}><h3>Ausgeschieden · {out.length}</h3><span className="muted">{showOut ? 'ausblenden' : 'anzeigen'}</span></button>
         {showOut && <div className="rm-list">
           {out.map((p) => (
-            <button className="rm-row out" key={p.id} onClick={() => setModal({ k: 'player', p })}>
+            <div className="rm-row out" key={p.id}>
               <span className="place num">{p.place}.</span>
-              <span className="rm-who"><b>{p.name}</b><span className="note">{p.byId ? `raus durch ${st.players.find((x) => x.id === p.byId)?.name}` : 'ausgeschieden'}{p.open > 0 && <> · <span className="openc">{fmt(p.open)} offen</span></>}</span></span>
-            </button>
+              <button className="rm-who" onClick={() => setModal({ k: 'player', p })}><b>{p.name}</b><span className="note">{p.byId ? `raus durch ${st.players.find((x) => x.id === p.byId)?.name}` : 'ausgeschieden'}{p.open > 0 && <> · <span className="openc">{fmt(p.open)} offen</span></>}</span></button>
+              {game.status === 'running' && rebuyOpen && !maxed(p) && <button className="btn" onClick={() => setModal({ k: 'rebuyOut', p })}>{Icon.plus} Rebuy</button>}
+            </div>
           ))}
         </div>}
       </>}
@@ -220,6 +221,13 @@ function RemoteView({ game, data, update, online, err }: { game: Game; data: App
         onConfirm={(paid, byId) => {
           let ids: string[] = [];
           mut((g) => { ids = tAct.rebuy(g, modal.p.id, paid, byId); });
+          setToast({ text: `${modal.p.name}: Rebuy ${fmt(entryPrice(t))} ${paid ? 'bar' : 'angeschrieben'}`, ids });
+          setModal(null);
+        }} />}
+      {modal?.k === 'rebuyOut' && <EntryModal title={`Rebuy: ${modal.p.name}`} t={t} victim={modal.p} others={st.players} fixedBy={modal.p.byId} onClose={() => setModal(null)}
+        onConfirm={(paid) => {
+          let ids: string[] = [];
+          mut((g) => { ids = tAct.rebuyOut(g, modal.p.id, paid); });
           setToast({ text: `${modal.p.name}: Rebuy ${fmt(entryPrice(t))} ${paid ? 'bar' : 'angeschrieben'}`, ids });
           setModal(null);
         }} />}
@@ -250,7 +258,7 @@ function RemoteView({ game, data, update, online, err }: { game: Game; data: App
           <p className="muted" style={{ margin: 0 }}>{plan.length} Spieler werden zufällig vom größten an den kleinsten Tisch gesetzt. Am TV steht, wer wohin muss, bis du die Anzeige schließt.</p>
         </Modal>
       )}
-      {toast && (
+      {toast && !modal && (
         <div className="toast">
           <span>{toast.text}</span>
           {toast.ids.length > 0 && <button className="btn sm" onClick={() => { mut((g) => tAct.void(g, toast.ids)); setToast(null); }}>{Icon.undo} Rückgängig</button>}
